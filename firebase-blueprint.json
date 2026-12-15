@@ -1,0 +1,168 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Minimal user workspace root document used to anchor ownership of categories and bookmarks without storing PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User-facing workspace display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": ["ownerId", "displayName", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "A dedicated bookmark category representing a single page in the application.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable category title.",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "slug": {
+          "type": "string",
+          "description": "URL-safe slug used to route to the dedicated category page.",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional brief summary shown at the top of the category page.",
+          "minLength": 0,
+          "maxLength": 200
+        },
+        "color": {
+          "type": "string",
+          "description": "Semantic accent identifier for the category icon.",
+          "enum": ["cobalt", "emerald", "amber", "rose", "violet", "slate", "teal", "orange"]
+        },
+        "icon": {
+          "type": "string",
+          "description": "Icon key rendered alongside the category.",
+          "enum": ["folder", "code", "palette", "book", "wrench", "globe", "briefcase", "compass", "music", "film", "shopping-bag", "heart"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the category was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest category update."
+        }
+      },
+      "required": ["ownerId", "name", "slug", "description", "color", "icon", "createdAt", "updatedAt"]
+    },
+    "Bookmark": {
+      "title": "Bookmark",
+      "description": "A saved web link belonging to a specific category with optional notes and filterable tags.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "categoryId": {
+          "type": "string",
+          "description": "Document ID of the parent Category inside the owner's categories subcollection.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the saved bookmark.",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "url": {
+          "type": "string",
+          "description": "Normalized HTTP or HTTPS URL of the bookmark.",
+          "minLength": 8,
+          "maxLength": 2000,
+          "pattern": "^https?://.+"
+        },
+        "domain": {
+          "type": "string",
+          "description": "Extracted hostname for display and sorting.",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional personal note or excerpt.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list of up to 10 short lowercase filter tags."
+        },
+        "isPinned": {
+          "type": "boolean",
+          "description": "Whether the bookmark is pinned for quick access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the bookmark was saved."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest bookmark edit."
+        }
+      },
+      "required": ["ownerId", "categoryId", "title", "url", "domain", "note", "tags", "isPinned", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Workspace root document for each authenticated user."
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Dedicated bookmark category pages owned by the user."
+    },
+    "/users/{userId}/bookmarks/{bookmarkId}": {
+      "schema": { "$ref": "#/entities/Bookmark" },
+      "description": "Saved bookmarks belonging to the user and linked to a valid category."
+    }
+  }
+}

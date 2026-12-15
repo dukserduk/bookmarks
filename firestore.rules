@@ -1,0 +1,254 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Reusable Hardened Primitives
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function userWorkspaceExists(userId) {
+      return existsAfter(/databases/$(database)/documents/users/$(userId));
+    }
+
+    function categoryExists(userId, categoryId) {
+      return isValidId(categoryId)
+        && existsAfter(/databases/$(database)/documents/users/$(userId)/categories/$(categoryId));
+    }
+
+    // =========================================================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['ownerId', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategoryColor(color) {
+      return color in ['cobalt', 'emerald', 'amber', 'rose', 'violet', 'slate', 'teal', 'orange'];
+    }
+
+    function isValidCategoryIcon(icon) {
+      return icon in ['folder', 'code', 'palette', 'book', 'wrench', 'globe', 'briefcase', 'compass', 'music', 'film', 'shopping-bag', 'heart'];
+    }
+
+    function isValidCategory(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'slug', 'description', 'color', 'icon', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'slug', 'description', 'color', 'icon', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 50
+        && data.slug is string
+        && data.slug.size() >= 1
+        && data.slug.size() <= 64
+        && data.slug.matches('^[a-z0-9]+(?:-[a-z0-9]+)*$')
+        && data.description is string
+        && data.description.size() <= 200
+        && data.color is string
+        && data.color.size() <= 20
+        && isValidCategoryColor(data.color)
+        && data.icon is string
+        && data.icon.size() <= 32
+        && isValidCategoryIcon(data.icon)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTagsList(tags) {
+      return tags is list
+        && tags.size() <= 10
+        && (tags.size() == 0 || (tags[0] is string && tags[0].size() >= 1 && tags[0].size() <= 32));
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.keys().hasAll(['ownerId', 'categoryId', 'title', 'url', 'domain', 'note', 'tags', 'isPinned', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'categoryId', 'title', 'url', 'domain', 'note', 'tags', 'isPinned', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.categoryId is string
+        && isValidId(data.categoryId)
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 160
+        && data.url is string
+        && data.url.size() >= 8
+        && data.url.size() <= 2000
+        && data.url.matches('^https?://.+')
+        && data.domain is string
+        && data.domain.size() >= 1
+        && data.domain.size() <= 253
+        && data.note is string
+        && data.note.size() <= 500
+        && isValidTagsList(data.tags)
+        && data.isPinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if isVerifiedUser()
+        && isOwner(userId)
+        && isValidId(userId);
+
+      // -----------------------------------------------------------------------
+      // Categories Subcollection (Dedicated Category Pages)
+      // -----------------------------------------------------------------------
+      match /categories/{categoryId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && isValidCategory(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userWorkspaceExists(userId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && isValidCategory(incoming(), userId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userWorkspaceExists(userId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'description', 'color', 'icon', 'updatedAt']);
+
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // -----------------------------------------------------------------------
+      // Bookmarks Subcollection
+      // -----------------------------------------------------------------------
+      match /bookmarks/{bookmarkId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookmarkId)
+          && existing().ownerId == request.auth.uid;
+
+        allow list: if isOwner(userId)
+          && isValidId(userId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookmarkId)
+          && isValidBookmark(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && userWorkspaceExists(userId)
+          && categoryExists(userId, incoming().categoryId);
+
+        allow update: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookmarkId)
+          && isValidBookmark(incoming(), userId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && userWorkspaceExists(userId)
+          && (
+            // Action: Toggle pin status
+            incoming().diff(existing()).affectedKeys().hasOnly(['isPinned', 'updatedAt']) ||
+            // Action: Move to another category
+            (incoming().diff(existing()).affectedKeys().hasOnly(['categoryId', 'updatedAt'])
+              && categoryExists(userId, incoming().categoryId)) ||
+            // Action: Full bookmark edit
+            (incoming().diff(existing()).affectedKeys().hasOnly(['categoryId', 'title', 'url', 'domain', 'note', 'tags', 'isPinned', 'updatedAt'])
+              && categoryExists(userId, incoming().categoryId))
+          );
+
+        allow delete: if isVerifiedUser()
+          && isOwner(userId)
+          && isValidId(userId)
+          && isValidId(bookmarkId)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

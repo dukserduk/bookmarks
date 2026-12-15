@@ -1,0 +1,6 @@
+{
+  "name": "Folio",
+  "description": "Cloud-synchronized bookmark library with dedicated category pages and tag filtering for desktop and mobile.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
